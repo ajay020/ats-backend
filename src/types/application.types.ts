@@ -16,8 +16,14 @@ export interface GetApplicationsQuery {
     status?: "WISHLIST" | "APPLIED" | "INTERVIEW" | "OFFER" | "REJECTED";
     search?: string;
 
-    page?: string; 
+    page?: string;
     limit?: string;
     sortBy?: "createdAt" | "jobTitle";
     order?: "asc" | "desc";
+}
+
+export interface DashboardResponse {
+    total: number;
+    statusCounts: Record<string, number>;
+    recent: any[];
 }

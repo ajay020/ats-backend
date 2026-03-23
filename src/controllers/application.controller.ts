@@ -60,5 +60,16 @@ export const applicationController = {
         } catch (error) {
             next(error);
         }
+    },
+    async dashboard(req: Request, res: Response, next: NextFunction) {
+        try {
+            const userId = req.user!.id;
+
+            const data = await applicationService.getDashboard(userId);
+
+            res.status(200).json(data);
+        } catch (error) {
+            next(error);
+        }
     }
 };

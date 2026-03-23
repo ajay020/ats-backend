@@ -27,4 +27,6 @@ router.patch(
 
 router.delete("/:id", applicationController.delete);
 
+router.get("/dashboard", applicationController.dashboard);
+
 export { router as applicationRoutes };

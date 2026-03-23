@@ -143,5 +143,48 @@ export const applicationService = {
         await prisma.application.delete({
             where: { id: applicationId },
         });
+    },
+
+    async getDashboard(userId: string) {
+        // ✅ Total applications
+        const totalPromise = prisma.application.count({
+            where: { userId },
+        });
+
+        // ✅ Group by status
+        const statusCountsPromise = prisma.application.groupBy({
+            by: ["status"],
+            where: { userId },
+            _count: {
+                status: true,
+            },
+        });
+
+        // ✅ Recent applications
+        const recentPromise = prisma.application.findMany({
+            where: { userId },
+            include: { company: true },
+            orderBy: { createdAt: "desc" },
+            take: 5,
+        });
+
+        const [total, statusCountsRaw, recent] = await Promise.all([
+            totalPromise,
+            statusCountsPromise,
+            recentPromise,
+        ]);
+
+        // ✅ Convert array → object
+        const statusCounts: Record<string, number> = {};
+
+        statusCountsRaw.forEach((item) => {
+            statusCounts[item.status] = item._count.status;
+        });
+
+        return {
+            total,
+            statusCounts,
+            recent,
+        };
     }
 };
