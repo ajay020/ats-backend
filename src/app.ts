@@ -11,7 +11,7 @@ import { errorHandler } from '@/middlewares/errorHandler';
 import { notFound } from '@/middlewares/notFound';
 
 import { authRoutes } from '@/routes/auth.routes';
-// import { applicationRoutes } from '@/routes/application.routes';
+import { applicationRoutes } from '@/routes/application.routes';
 
 const app = express();
 
@@ -64,7 +64,7 @@ app.get('/health', (_req, res) => {
 
 // ─── API routes ───────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
-// app.use('/api/applications', applicationRoutes);
+app.use('/api/applications', applicationRoutes);
 
 // ─── Error handling ───────────────────────────────────────────────────────────
 app.use(notFound);
