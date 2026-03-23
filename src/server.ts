@@ -1,21 +1,34 @@
-import express, { Application } from 'express';
-import cors from 'cors';
-import dotenv from 'dotenv';
+import { prisma } from '@/config/database';
+import { env } from '@/config/env';
+import app from './app';
 
-dotenv.config();
+const startServer = async (): Promise<void> => {
+  try {
+    // Verify DB connection before accepting traffic
+    await prisma.$connect();
+    console.info('✅ Database connected');
 
-const app: Application = express();
-const PORT = process.env.PORT || 5000;
+    const server = app.listen(env.PORT, () => {
+      console.info(`🚀 Server running on port ${env.PORT} [${env.NODE_ENV}]`);
+    });
 
-// Middleware
-app.use(cors());
-app.use(express.json());
+    // ─── Graceful shutdown ─────
+    const shutdown = async (signal: string): Promise<void> => {
+      console.info(`\n${signal} received — shutting down gracefully`);
+      server.close(async () => {
+        await prisma.$disconnect();
+        console.info('Server closed. Goodbye.');
+        process.exit(0);
+      });
+    };
 
-// Health Check Route
-app.get('/health', (req, res) => {
-    res.status(200).json({ status: 'OK', message: 'ATS Backend is running' });
-});
+    process.on('SIGTERM', () => void shutdown('SIGTERM'));
+    process.on('SIGINT', () => void shutdown('SIGINT'));
+  } catch (error) {
+    console.error('Failed to start server:', error);
+    await prisma.$disconnect();
+    process.exit(1);
+  }
+};
 
-app.listen(PORT, () => {
-    console.log(`🚀 Server running at http://localhost:${PORT}`);
-});
+void startServer();
