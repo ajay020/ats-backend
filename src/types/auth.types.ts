@@ -28,13 +28,13 @@ export interface LoginResponse {
 }
 
 // Strip sensitive fields before sending user in response
-// export const sanitizeUser = (user: User): AuthenticatedUser => ({
-//     id: user.id,
-//     email: user.email,
-//     firstName: user.firstName,
-//     lastName: user.lastName,
-//     role: user.role,
-//     avatarUrl: user.avatarUrl,
-//     isEmailVerified: user.isEmailVerified,
-//     createdAt: user.createdAt,
-// }); 
+export const sanitizeUser = (user: User): AuthenticatedUser => ({
+    id: user.id,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    role: user.role,
+    avatarUrl: user.avatarUrl,
+    isEmailVerified: user.isEmailVerified,
+    createdAt: user.createdAt,
+}); 

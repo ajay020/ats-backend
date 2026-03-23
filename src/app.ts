@@ -10,8 +10,7 @@ import { env } from '@/config/env';
 import { errorHandler } from '@/middlewares/errorHandler';
 import { notFound } from '@/middlewares/notFound';
 
-// Route imports — add as you build each module
-// import { authRoutes } from '@/routes/auth.routes';
+import { authRoutes } from '@/routes/auth.routes';
 // import { applicationRoutes } from '@/routes/application.routes';
 
 const app = express();
@@ -64,7 +63,7 @@ app.get('/health', (_req, res) => {
 });
 
 // ─── API routes ───────────────────────────────────────────────────────────────
-// app.use('/api/auth', authRoutes);
+app.use('/api/auth', authRoutes);
 // app.use('/api/applications', applicationRoutes);
 
 // ─── Error handling ───────────────────────────────────────────────────────────
