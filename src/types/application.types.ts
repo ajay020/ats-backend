@@ -11,3 +11,13 @@ export interface UpdateApplicationInput {
     jobUrl?: string;
     location?: string;
 }
+
+export interface GetApplicationsQuery {
+    status?: "WISHLIST" | "APPLIED" | "INTERVIEW" | "OFFER" | "REJECTED";
+    search?: string;
+
+    page?: string; 
+    limit?: string;
+    sortBy?: "createdAt" | "jobTitle";
+    order?: "asc" | "desc";
+}

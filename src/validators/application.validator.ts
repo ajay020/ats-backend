@@ -19,3 +19,12 @@ export const updateApplicationSchema = z.object({
         location: z.string().optional(),
     }),
 });
+
+export const getApplicationsSchema = z.object({
+    query: z.object({
+        status: z
+            .enum(["WISHLIST", "APPLIED", "INTERVIEW", "OFFER", "REJECTED"])
+            .optional(),
+        search: z.string().optional(),
+    }),
+});

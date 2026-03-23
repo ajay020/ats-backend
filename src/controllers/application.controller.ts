@@ -21,7 +21,10 @@ export const applicationController = {
         try {
             const userId = req.user!.id;
 
-            const applications = await applicationService.getAll(userId);
+            const applications = await applicationService.getAll(
+                userId,
+                req.query
+            );
 
             res.status(200).json(applications);
         } catch (error) {

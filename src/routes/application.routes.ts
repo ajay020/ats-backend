@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { applicationController } from "@/controllers/application.controller";
 import { validate } from "@/middlewares/validate";
-import { createApplicationSchema } from "@/validators/application.validator";
+import { createApplicationSchema, getApplicationsSchema } from "@/validators/application.validator";
 import { authenticate } from "@/middlewares/authenticate";
 import { updateApplicationSchema } from "@/validators/application.validator";
 
@@ -17,7 +17,7 @@ router.post(
     applicationController.create
 );
 
-router.get("/", applicationController.getAll);
+router.get("/", validate(getApplicationsSchema), applicationController.getAll);
 
 router.patch(
     "/:id",

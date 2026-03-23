@@ -1,5 +1,5 @@
 import { prisma } from "@/config/database";
-import { CreateApplicationInput, UpdateApplicationInput } from "@/types/application.types";
+import { CreateApplicationInput, GetApplicationsQuery, UpdateApplicationInput } from "@/types/application.types";
 import { AppError } from "@/utils/AppError";
 
 async function findUserApplication(userId: string, applicationId: string) {
@@ -50,17 +50,71 @@ export const applicationService = {
         return application;
     },
 
-    async getAll(userId: string) {
-        return prisma.application.findMany({
-            where: { userId },
-            include: {
-                company: true,
+    async getAll(userId: string, query: GetApplicationsQuery) {
+        const {
+            status,
+            search,
+            page = "1",
+            limit = "10",
+            sortBy = "createdAt",
+            order = "desc"
+        } = query;
+
+        const pageNumber = Math.max(1, parseInt(page) || 1);
+        const limitNumber = Math.min(50, parseInt(limit) || 10);
+
+        const skip = (pageNumber - 1) * limitNumber;
+
+        // Common where condition
+        const where = {
+            userId,
+            ...(status && { status }),
+            ...(search && {
+                OR: [
+                    {
+                        jobTitle: {
+                            contains: search,
+                            mode: "insensitive" as const,
+                        },
+                    },
+                    {
+                        company: {
+                            name: {
+                                contains: search,
+                                mode: "insensitive" as const,
+                            },
+                        },
+                    },
+                ],
+            }),
+        };
+
+        // Query data + count together
+        const [applications, total] = await Promise.all([
+            prisma.application.findMany({
+                where,
+                include: { company: true },
+                orderBy: {
+                    [sortBy]: order,
+                },
+                skip,
+                take: limitNumber,
+            }),
+
+            prisma.application.count({ where }),
+        ]);
+
+        return {
+            data: applications,
+            meta: {
+                total,
+                page: pageNumber,
+                limit: limitNumber,
+                totalPages: Math.ceil(total / limitNumber),
             },
-            orderBy: {
-                createdAt: "desc",
-            },
-        });
+        };
     },
+
     async update(
         userId: string,
         applicationId: string,
