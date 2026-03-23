@@ -6,10 +6,10 @@ const startServer = async (): Promise<void> => {
   try {
     // Verify DB connection before accepting traffic
     await prisma.$connect();
-    console.info('✅ Database connected');
+    console.info('Database connected');
 
     const server = app.listen(env.PORT, () => {
-      console.info(`🚀 Server running on port ${env.PORT} [${env.NODE_ENV}]`);
+      console.info(`Server running on port ${env.PORT} [${env.NODE_ENV}]`);
     });
 
     // ─── Graceful shutdown ─────
