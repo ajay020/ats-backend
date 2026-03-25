@@ -15,6 +15,7 @@ if (env.NODE_ENV !== 'production') {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+// Parse and validate pagination query params
 export const getPaginationParams = (
   page: unknown,
   limit: unknown,
@@ -29,6 +30,7 @@ export const getPaginationParams = (
   };
 };
 
+// Build a Prisma-compatible orderBy from query params
 export const getOrderBy = (
   sortBy: string | undefined,
   sortOrder: 'asc' | 'desc' | undefined,

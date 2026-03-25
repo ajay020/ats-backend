@@ -7,7 +7,7 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ─── Enums
+// ─── Enums ────────────────────────────────────────────────────────────────────
 
 enum Role {
   USER
@@ -46,7 +46,7 @@ enum NoteType {
   FEEDBACK
 }
 
-// ─── Models 
+// ─── Models ───────────────────────────────────────────────────────────────────
 
 model User {
   id             String   @id @default(uuid())
@@ -83,37 +83,121 @@ model RefreshToken {
 }
 
 model Company {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  website   String?
+  id          String  @id @default(uuid())
+  name        String
+  website     String?
+  logoUrl     String?
+  industry    String?
+  location    String?
+  notes       String? // general notes about this company
 
+  // A company can appear across many applications (even from different users)
   applications Application[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
+  @@unique([name])   // prevent duplicate company entries
+  @@index([name])
   @@map("companies")
 }
 
 model Application {
-  id         String            @id @default(uuid())
-  userId     String
-  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String            @id @default(uuid())
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  companyId  String
-  company    Company           @relation(fields: [companyId], references: [id])
+  companyId      String
+  company        Company           @relation(fields: [companyId], references: [id])
 
-  jobTitle   String
-  status     ApplicationStatus @default(WISHLIST)
-  jobUrl     String?
-  location   String?
+  jobTitle       String
+  jobUrl         String?           // link to the original job posting
+  jobDescription String?           // paste the JD for reference
+  status         ApplicationStatus @default(WISHLIST)
+  workMode       WorkMode?
+  jobType        JobType?
+  location       String?           // city or "Remote"
+  salary         SalaryRange?      // embedded type (see below)
+  priority       Int               @default(0) // 0=low, 1=medium, 2=high
+  isFavorite     Boolean           @default(false)
 
-  appliedAt  DateTime?
+  appliedAt      DateTime?         // when they actually submitted
+  interviewAt    DateTime?         // next interview date
+  offerDeadline  DateTime?
 
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  resumeUrl      String?           // file upload path
+  coverLetterUrl String?
+
+  // Relations
+  notes          Note[]
+  contacts       Contact[]
+  statusHistory  StatusHistory[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@index([userId])
-  @@index([userId, status])
+  @@index([userId, status])         // query "my applications by status" — very common
+  @@index([userId, createdAt(sort: Desc)]) // recent first
+  @@index([companyId])
   @@map("applications")
+}
+
+// Embedded salary range — stored as a related model for flexibility
+model SalaryRange {
+  id            String      @id @default(uuid())
+  applicationId String      @unique
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  min           Int?        // in base currency units (e.g. USD cents or whole number)
+  max           Int?
+  currency      String      @default("USD")
+
+  @@map("salary_ranges")
+}
+
+model Note {
+  id            String      @id @default(uuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  type          NoteType    @default(GENERAL)
+  content       String      // markdown supported
+  isPrivate     Boolean     @default(false)
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([applicationId])
+  @@map("notes")
+}
+
+// Track everyone you talked to at the company
+model Contact {
+  id            String      @id @default(uuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  name          String
+  role          String?     // e.g. "Engineering Manager", "Recruiter"
+  email         String?
+  linkedinUrl   String?
+  phone         String?
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([applicationId])
+  @@map("contacts")
+}
+
+// Audit trail — every time status changes, we record it
+model StatusHistory {
+  id            String            @id @default(uuid())
+  applicationId String
+  application   Application       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    ApplicationStatus?  // null = initial creation
+  toStatus      ApplicationStatus
+  changedAt     DateTime          @default(now())
+  note          String?           // optional reason for the change
+
+  @@index([applicationId])
+  @@map("status_history")
 }

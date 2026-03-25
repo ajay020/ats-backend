@@ -1,75 +1,119 @@
-import { Request, Response, NextFunction } from "express";
-import { applicationService } from "@/services/application.service";
+import type { Request, Response, NextFunction } from 'express';
+import { applicationService } from '@/services/application.service';
+import { sendSuccess, sendCreated, sendNoContent } from '@/utils/response';
+import type {
+    CreateApplicationInput,
+    UpdateApplicationInput,
+    UpdateStatusInput,
+    GetApplicationsQuery,
+    CreateNoteInput,
+    CreateContactInput,
+} from '@/validators/application.validator';
 
 export const applicationController = {
-    async create(req: Request, res: Response, next: NextFunction) {
+    async create(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const userId = req.user!.id;
-
             const application = await applicationService.create(
-                userId,
-                req.body
+                req.user!.id,
+                req.body as CreateApplicationInput,
             );
-
-            res.status(201).json(application);
-        } catch (error) {
-            next(error);
-        }
+            sendCreated(res, application, 'Application created');
+        } catch (error) { next(error); }
     },
 
-    async getAll(req: Request, res: Response, next: NextFunction) {
+    async findMany(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const userId = req.user!.id;
-
-            const applications = await applicationService.getAll(
-                userId,
-                req.query
+            const { data, meta } = await applicationService.findMany(
+                req.user!.id,
+                req.query as unknown as GetApplicationsQuery,
             );
-
-            res.status(200).json(applications);
-        } catch (error) {
-            next(error);
-        }
+            sendSuccess(res, data, 'Applications fetched', 200, meta);
+        } catch (error) { next(error); }
     },
 
-    async update(req: Request, res: Response, next: NextFunction) {
+    async findById(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const userId = req.user!.id;
-            const { id } = req.params;
+            const application = await applicationService.findById(req.params.id, req.user!.id);
+            sendSuccess(res, application, 'Application fetched');
+        } catch (error) { next(error); }
+    },
 
-            const updated = await applicationService.update(
-                userId,
-                id,
-                req.body
+    async update(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const application = await applicationService.update(
+                req.params.id,
+                req.user!.id,
+                req.body as UpdateApplicationInput,
             );
-
-            res.status(200).json(updated);
-        } catch (error) {
-            next(error);
-        }
+            sendSuccess(res, application, 'Application updated');
+        } catch (error) { next(error); }
     },
 
-    async delete(req: Request, res: Response, next: NextFunction) {
+    async updateStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const userId = req.user!.id;
-            const { id } = req.params;
-
-            await applicationService.delete(userId, id);
-
-            res.status(204).send();
-        } catch (error) {
-            next(error);
-        }
+            const application = await applicationService.updateStatus(
+                req.params.id,
+                req.user!.id,
+                req.body as UpdateStatusInput,
+            );
+            sendSuccess(res, application, 'Status updated');
+        } catch (error) { next(error); }
     },
-    async dashboard(req: Request, res: Response, next: NextFunction) {
+
+    async toggleFavorite(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const userId = req.user!.id;
+            const result = await applicationService.toggleFavorite(req.params.id, req.user!.id);
+            sendSuccess(res, result, 'Favorite toggled');
+        } catch (error) { next(error); }
+    },
 
-            const data = await applicationService.getDashboard(userId);
+    async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            await applicationService.delete(req.params.id, req.user!.id);
+            sendNoContent(res);
+        } catch (error) { next(error); }
+    },
 
-            res.status(200).json(data);
-        } catch (error) {
-            next(error);
-        }
-    }
+    async getStats(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const stats = await applicationService.getStats(req.user!.id);
+            sendSuccess(res, stats, 'Stats fetched');
+        } catch (error) { next(error); }
+    },
+
+    async addNote(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const note = await applicationService.addNote(
+                req.params.id,
+                req.user!.id,
+                req.body as CreateNoteInput,
+            );
+            sendCreated(res, note, 'Note added');
+        } catch (error) { next(error); }
+    },
+
+    async deleteNote(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            await applicationService.deleteNote(req.params.noteId, req.user!.id);
+            sendNoContent(res);
+        } catch (error) { next(error); }
+    },
+
+    async addContact(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const contact = await applicationService.addContact(
+                req.params.id,
+                req.user!.id,
+                req.body as CreateContactInput,
+            );
+            sendCreated(res, contact, 'Contact added');
+        } catch (error) { next(error); }
+    },
+
+    async deleteContact(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            await applicationService.deleteContact(req.params.contactId, req.user!.id);
+            sendNoContent(res);
+        } catch (error) { next(error); }
+    },
 };

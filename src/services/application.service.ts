@@ -1,190 +1,424 @@
-import { prisma } from "@/config/database";
-import { CreateApplicationInput, GetApplicationsQuery, UpdateApplicationInput } from "@/types/application.types";
-import { AppError } from "@/utils/AppError";
+import type { Prisma, ApplicationStatus } from '@prisma/client';
+import { prisma, getPaginationParams, getOrderBy } from '@/config/database';
+import { AppError } from '@/utils/AppError';
+import type {
+    CreateApplicationInput,
+    UpdateApplicationInput,
+    UpdateStatusInput,
+    GetApplicationsQuery,
+    CreateNoteInput,
+    CreateContactInput,
+} from '@/validators/application.validator';
+import type {
+    ApplicationSummary,
+    ApplicationDetail,
+    ApplicationStats,
+} from '@/types/application.types';
+import type { PaginationMeta } from '@/types/api.types';
 
-async function findUserApplication(userId: string, applicationId: string) {
-    const application = await prisma.application.findFirst({
-        where: {
-            id: applicationId,
-            userId,
-        },
+// ─── Shared Prisma select shapes ──────────────────────────────────────────────
+
+const summarySelect = {
+    id: true,
+    jobTitle: true,
+    jobUrl: true,
+    status: true,
+    workMode: true,
+    jobType: true,
+    location: true,
+    priority: true,
+    isFavorite: true,
+    appliedAt: true,
+    interviewAt: true,
+    offerDeadline: true,
+    createdAt: true,
+    updatedAt: true,
+    company: {
+        select: { id: true, name: true, logoUrl: true, industry: true },
+    },
+    salary: true,
+    _count: { select: { notes: true, contacts: true } },
+} satisfies Prisma.ApplicationSelect;
+
+const detailInclude = {
+    company: true,
+    salary: true,
+    notes: { orderBy: { createdAt: 'desc' as const } },
+    contacts: { orderBy: { createdAt: 'asc' as const } },
+    statusHistory: { orderBy: { changedAt: 'desc' as const } },
+} satisfies Prisma.ApplicationInclude;
+
+// ─── Helper — verify ownership ────────────────────────────────────────────────
+const assertOwnership = async (applicationId: string, userId: string): Promise<void> => {
+    const app = await prisma.application.findUnique({
+        where: { id: applicationId },
+        select: { userId: true },
     });
+    if (!app) throw new AppError('Application not found', 404);
+    if (app.userId !== userId) throw new AppError('Forbidden', 403);
+};
 
-    if (!application) {
-        throw new AppError("Application not found", 404);
+// ─── Helper — resolve company ─────────────────────────────────────────────────
+// Either use existing company or create a new one (upsert by name)
+const resolveCompany = async (
+    input: CreateApplicationInput,
+): Promise<string> => {
+    if (input.companyId) {
+        const exists = await prisma.company.findUnique({ where: { id: input.companyId } });
+        if (!exists) throw new AppError('Company not found', 404);
+        return input.companyId;
     }
 
-    return application;
-}
+    if (input.company) {
+        const company = await prisma.company.upsert({
+            where: { name: input.company.name },
+            update: {},  // don't overwrite existing data
+            create: {
+                name: input.company.name,
+                website: input.company.website || null,
+                industry: input.company.industry || null,
+                location: input.company.location || null,
+            },
+        });
+        return company.id;
+    }
+
+    throw new AppError('Company information is required', 400);
+};
+
+// ─── Service ──────────────────────────────────────────────────────────────────
 
 export const applicationService = {
-    async create(userId: string, input: CreateApplicationInput) {
-        // 1. Check if company exists
-        let company = await prisma.company.findUnique({
-            where: { name: input.companyName },
-        });
 
-        // 2. If not, create it
-        if (!company) {
-            company = await prisma.company.create({
-                data: {
-                    name: input.companyName,
-                },
-            });
-        }
+    // ── Create ─────────────────────────────────────────────────────────────────
+    async create(
+        userId: string,
+        input: CreateApplicationInput,
+    ): Promise<ApplicationDetail> {
+        const companyId = await resolveCompany(input);
 
-        // 3. Create application
         const application = await prisma.application.create({
             data: {
                 userId,
-                companyId: company.id,
+                companyId,
                 jobTitle: input.jobTitle,
-                jobUrl: input.jobUrl,
-                location: input.location,
+                jobUrl: input.jobUrl || null,
+                jobDescription: input.jobDescription || null,
+                status: input.status,
+                workMode: input.workMode || null,
+                jobType: input.jobType || null,
+                location: input.location || null,
+                priority: input.priority,
+                isFavorite: input.isFavorite,
+                appliedAt: input.appliedAt ? new Date(input.appliedAt) : null,
+                interviewAt: input.interviewAt ? new Date(input.interviewAt) : null,
+                offerDeadline: input.offerDeadline ? new Date(input.offerDeadline) : null,
+                // Create salary and initial status history atomically
+                salary: input.salary
+                    ? { create: { ...input.salary } }
+                    : undefined,
+                statusHistory: {
+                    create: { fromStatus: null, toStatus: input.status },
+                },
             },
-            include: {
-                company: true,
-            },
+            include: detailInclude,
         });
 
-        return application;
+        return application as ApplicationDetail;
     },
 
-    async getAll(userId: string, query: GetApplicationsQuery) {
-        const {
-            status,
-            search,
-            page = "1",
-            limit = "10",
-            sortBy = "createdAt",
-            order = "desc"
-        } = query;
+    // ── List with filters + pagination ─────────────────────────────────────────
+    async findMany(
+        userId: string,
+        query: GetApplicationsQuery,
+    ): Promise<{ data: ApplicationSummary[]; meta: PaginationMeta }> {
+        const { skip, take, page, limit } = getPaginationParams(query.page, query.limit);
 
-        const pageNumber = Math.max(1, parseInt(page) || 1);
-        const limitNumber = Math.min(50, parseInt(limit) || 10);
-
-        const skip = (pageNumber - 1) * limitNumber;
-
-        // Common where condition
-        const where = {
+        // Build where clause dynamically — only add filters that were provided
+        const where: Prisma.ApplicationWhereInput = {
             userId,
-            ...(status && { status }),
-            ...(search && {
+            ...(query.status && { status: query.status }),
+            ...(query.workMode && { workMode: query.workMode }),
+            ...(query.jobType && { jobType: query.jobType }),
+            ...(query.priority !== undefined && { priority: query.priority }),
+            ...(query.isFavorite !== undefined && { isFavorite: query.isFavorite }),
+            ...(query.search && {
                 OR: [
-                    {
-                        jobTitle: {
-                            contains: search,
-                            mode: "insensitive" as const,
-                        },
-                    },
-                    {
-                        company: {
-                            name: {
-                                contains: search,
-                                mode: "insensitive" as const,
-                            },
-                        },
-                    },
+                    { jobTitle: { contains: query.search, mode: 'insensitive' } },
+                    { company: { name: { contains: query.search, mode: 'insensitive' } } },
+                    { location: { contains: query.search, mode: 'insensitive' } },
                 ],
             }),
         };
 
-        // Query data + count together
-        const [applications, total] = await Promise.all([
+        const allowedSortFields = ['createdAt', 'updatedAt', 'appliedAt', 'jobTitle', 'priority'];
+        const orderBy = getOrderBy(query.sortBy, query.sortOrder, allowedSortFields);
+
+        const [applications, total] = await prisma.$transaction([
             prisma.application.findMany({
                 where,
-                include: { company: true },
-                orderBy: {
-                    [sortBy]: order,
-                },
+                select: summarySelect,
+                orderBy,
                 skip,
-                take: limitNumber,
+                take,
             }),
-
             prisma.application.count({ where }),
         ]);
 
         return {
-            data: applications,
+            data: applications as ApplicationSummary[],
             meta: {
                 total,
-                page: pageNumber,
-                limit: limitNumber,
-                totalPages: Math.ceil(total / limitNumber),
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
             },
         };
     },
 
-    async update(
-        userId: string,
-        applicationId: string,
-        input: UpdateApplicationInput
-    ) {
-        //  Check ownership
-        await findUserApplication(userId, applicationId);
+    // ── Get one ────────────────────────────────────────────────────────────────
+    async findById(id: string, userId: string): Promise<ApplicationDetail> {
+        const application = await prisma.application.findUnique({
+            where: { id },
+            include: detailInclude,
+        });
 
-        // Update
-        const updated = await prisma.application.update({
-            where: { id: applicationId },
-            data: input,
-            include: {
-                company: true,
+        if (!application) throw new AppError('Application not found', 404);
+        if (application.userId !== userId) throw new AppError('Forbidden', 403);
+
+        return application as ApplicationDetail;
+    },
+
+    // ── Update fields ──────────────────────────────────────────────────────────
+    async update(
+        id: string,
+        userId: string,
+        input: UpdateApplicationInput,
+    ): Promise<ApplicationDetail> {
+        await assertOwnership(id, userId);
+
+        const application = await prisma.application.update({
+            where: { id },
+            data: {
+                ...(input.jobTitle && { jobTitle: input.jobTitle }),
+                ...(input.jobUrl !== undefined && { jobUrl: input.jobUrl || null }),
+                ...(input.jobDescription !== undefined && { jobDescription: input.jobDescription }),
+                ...(input.workMode && { workMode: input.workMode }),
+                ...(input.jobType && { jobType: input.jobType }),
+                ...(input.location !== undefined && { location: input.location || null }),
+                ...(input.priority !== undefined && { priority: input.priority }),
+                ...(input.isFavorite !== undefined && { isFavorite: input.isFavorite }),
+                ...(input.appliedAt && { appliedAt: new Date(input.appliedAt) }),
+                ...(input.interviewAt && { interviewAt: new Date(input.interviewAt) }),
+                ...(input.offerDeadline && { offerDeadline: new Date(input.offerDeadline) }),
+                // Upsert salary — update if exists, create if not
+                ...(input.salary && {
+                    salary: {
+                        upsert: {
+                            create: { ...input.salary },
+                            update: { ...input.salary },
+                        },
+                    },
+                }),
             },
+            include: detailInclude,
+        });
+
+        return application as ApplicationDetail;
+    },
+
+    // ── Update status — records history automatically ──────────────────────────
+    async updateStatus(
+        id: string,
+        userId: string,
+        input: UpdateStatusInput,
+    ): Promise<ApplicationDetail> {
+        await assertOwnership(id, userId);
+
+        const current = await prisma.application.findUnique({
+            where: { id },
+            select: { status: true },
+        });
+
+        if (!current) throw new AppError('Application not found', 404);
+
+        // No-op if status hasn't changed
+        if (current.status === input.status) {
+            return this.findById(id, userId);
+        }
+
+        // Update status + append to audit log atomically
+        const [application] = await prisma.$transaction([
+            prisma.application.update({
+                where: { id },
+                data: {
+                    status: input.status,
+                    // Auto-set appliedAt when moving to APPLIED
+                    ...(input.status === 'APPLIED' && { appliedAt: new Date() }),
+                },
+                include: detailInclude,
+            }),
+            prisma.statusHistory.create({
+                data: {
+                    applicationId: id,
+                    fromStatus: current.status,
+                    toStatus: input.status,
+                    note: input.note || null,
+                },
+            }),
+        ]);
+
+        return application as ApplicationDetail;
+    },
+
+    // ── Toggle favorite ────────────────────────────────────────────────────────
+    async toggleFavorite(id: string, userId: string): Promise<{ isFavorite: boolean }> {
+        await assertOwnership(id, userId);
+
+        const current = await prisma.application.findUnique({
+            where: { id },
+            select: { isFavorite: true },
+        });
+
+        const updated = await prisma.application.update({
+            where: { id },
+            data: { isFavorite: !current!.isFavorite },
+            select: { isFavorite: true },
         });
 
         return updated;
     },
 
-    async delete(userId: string, applicationId: string) {
-        // 1. Check ownership
-        await findUserApplication(userId, applicationId);
+    // ── Delete ─────────────────────────────────────────────────────────────────
+    async delete(id: string, userId: string): Promise<void> {
+        await assertOwnership(id, userId);
+        // Cascade deletes: notes, contacts, salary, statusHistory all removed
+        await prisma.application.delete({ where: { id } });
+    },
 
-        // 2. Delete
-        await prisma.application.delete({
-            where: { id: applicationId },
+    // ── Dashboard stats ────────────────────────────────────────────────────────
+    async getStats(userId: string): Promise<ApplicationStats> {
+        const [allApplications, upcomingInterviews] = await prisma.$transaction([
+            prisma.application.findMany({
+                where: { userId },
+                select: {
+                    id: true,
+                    jobTitle: true,
+                    status: true,
+                    appliedAt: true,
+                    updatedAt: true,
+                    company: { select: { name: true } },
+                },
+                orderBy: { updatedAt: 'desc' },
+            }),
+            prisma.application.findMany({
+                where: {
+                    userId,
+                    interviewAt: { gte: new Date() },
+                    status: 'INTERVIEW',
+                },
+                select: {
+                    id: true,
+                    jobTitle: true,
+                    interviewAt: true,
+                    company: { select: { name: true } },
+                },
+                orderBy: { interviewAt: 'asc' },
+                take: 5,
+            }),
+        ]);
+
+        // Count by status
+        const byStatus = {} as Record<ApplicationStatus, number>;
+        for (const app of allApplications) {
+            byStatus[app.status] = (byStatus[app.status] ?? 0) + 1;
+        }
+
+        // Response rate: how many APPLIED moved beyond APPLIED stage
+        const totalApplied = allApplications.filter((a) =>
+            ['APPLIED', 'PHONE_SCREEN', 'INTERVIEW', 'OFFER', 'REJECTED', 'WITHDRAWN'].includes(a.status),
+        ).length;
+        const movedPastApplied = allApplications.filter((a) =>
+            ['PHONE_SCREEN', 'INTERVIEW', 'OFFER'].includes(a.status),
+        ).length;
+        const responseRate =
+            totalApplied > 0 ? Math.round((movedPastApplied / totalApplied) * 100) : 0;
+
+        return {
+            total: allApplications.length,
+            byStatus,
+            recentActivity: allApplications.slice(0, 10).map((a) => ({
+                id: a.id,
+                jobTitle: a.jobTitle,
+                companyName: a.company.name,
+                status: a.status,
+                updatedAt: a.updatedAt,
+            })),
+            upcomingInterviews: upcomingInterviews.map((a) => ({
+                id: a.id,
+                jobTitle: a.jobTitle,
+                companyName: a.company.name,
+                interviewAt: a.interviewAt!,
+            })),
+            responseRate,
+        };
+    },
+
+    // ── Notes ──────────────────────────────────────────────────────────────────
+    async addNote(
+        applicationId: string,
+        userId: string,
+        input: CreateNoteInput,
+    ) {
+        await assertOwnership(applicationId, userId);
+
+        return prisma.note.create({
+            data: {
+                applicationId,
+                content: input.content,
+                type: input.type as never,
+                isPrivate: input.isPrivate,
+            },
         });
     },
 
-    async getDashboard(userId: string) {
-        // ✅ Total applications
-        const totalPromise = prisma.application.count({
-            where: { userId },
+    async deleteNote(noteId: string, userId: string): Promise<void> {
+        const note = await prisma.note.findUnique({
+            where: { id: noteId },
+            include: { application: { select: { userId: true } } },
         });
+        if (!note) throw new AppError('Note not found', 404);
+        if (note.application.userId !== userId) throw new AppError('Forbidden', 403);
+        await prisma.note.delete({ where: { id: noteId } });
+    },
 
-        // ✅ Group by status
-        const statusCountsPromise = prisma.application.groupBy({
-            by: ["status"],
-            where: { userId },
-            _count: {
-                status: true,
+    // ── Contacts ───────────────────────────────────────────────────────────────
+    async addContact(
+        applicationId: string,
+        userId: string,
+        input: CreateContactInput,
+    ) {
+        await assertOwnership(applicationId, userId);
+
+        return prisma.contact.create({
+            data: {
+                applicationId,
+                name: input.name,
+                role: input.role || null,
+                email: input.email || null,
+                linkedinUrl: input.linkedinUrl || null,
+                phone: input.phone || null,
             },
         });
+    },
 
-        // ✅ Recent applications
-        const recentPromise = prisma.application.findMany({
-            where: { userId },
-            include: { company: true },
-            orderBy: { createdAt: "desc" },
-            take: 5,
+    async deleteContact(contactId: string, userId: string): Promise<void> {
+        const contact = await prisma.contact.findUnique({
+            where: { id: contactId },
+            include: { application: { select: { userId: true } } },
         });
-
-        const [total, statusCountsRaw, recent] = await Promise.all([
-            totalPromise,
-            statusCountsPromise,
-            recentPromise,
-        ]);
-
-        // ✅ Convert array → object
-        const statusCounts: Record<string, number> = {};
-
-        statusCountsRaw.forEach((item) => {
-            statusCounts[item.status] = item._count.status;
-        });
-
-        return {
-            total,
-            statusCounts,
-            recent,
-        };
-    }
+        if (!contact) throw new AppError('Contact not found', 404);
+        if (contact.application.userId !== userId) throw new AppError('Forbidden', 403);
+        await prisma.contact.delete({ where: { id: contactId } });
+    },
 };

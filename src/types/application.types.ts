@@ -1,29 +1,45 @@
-export interface CreateApplicationInput {
-    companyName: string;
-    jobTitle: string;
-    jobUrl?: string;
-    location?: string;
-}
+import type {
+    Application,
+    Company,
+    SalaryRange,
+    Note,
+    Contact,
+    StatusHistory,
+    ApplicationStatus,
+} from '@prisma/client';
 
-export interface UpdateApplicationInput {
-    jobTitle?: string;
-    status?: "WISHLIST" | "APPLIED" | "INTERVIEW" | "OFFER" | "REJECTED";
-    jobUrl?: string;
-    location?: string;
-}
+// What the list endpoint returns — lean, no heavy fields
+export type ApplicationSummary = Application & {
+    company: Pick<Company, 'id' | 'name' | 'logoUrl' | 'industry'>;
+    salary: SalaryRange | null;
+    _count: { notes: number; contacts: number };
+};
 
-export interface GetApplicationsQuery {
-    status?: "WISHLIST" | "APPLIED" | "INTERVIEW" | "OFFER" | "REJECTED";
-    search?: string;
+// What the detail endpoint returns — everything
+export type ApplicationDetail = Application & {
+    company: Company;
+    salary: SalaryRange | null;
+    notes: Note[];
+    contacts: Contact[];
+    statusHistory: StatusHistory[];
+};
 
-    page?: string;
-    limit?: string;
-    sortBy?: "createdAt" | "jobTitle";
-    order?: "asc" | "desc";
-}
-
-export interface DashboardResponse {
+// Dashboard stats shape
+export interface ApplicationStats {
     total: number;
-    statusCounts: Record<string, number>;
-    recent: any[];
+    byStatus: Record<ApplicationStatus, number>;
+    recentActivity: Array<{
+        id: string;
+        jobTitle: string;
+        companyName: string;
+        status: ApplicationStatus;
+        updatedAt: Date;
+    }>;
+    upcomingInterviews: Array<{
+        id: string;
+        jobTitle: string;
+        companyName: string;
+        interviewAt: Date;
+    }>;
+    responseRate: number; // % of APPLIED that moved past APPLIED
 }

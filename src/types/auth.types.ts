@@ -37,4 +37,4 @@ export const sanitizeUser = (user: User): AuthenticatedUser => ({
     avatarUrl: user.avatarUrl,
     isEmailVerified: user.isEmailVerified,
     createdAt: user.createdAt,
-}); 
+});
