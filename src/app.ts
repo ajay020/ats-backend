@@ -19,7 +19,7 @@ const app = express();
 app.use(helmet()); // sets secure HTTP headers
 app.use(
     cors({
-        origin: env.CLIENT_URL,
+        origin: env.CLIENT_URL, // "http://localhost:5173"
         credentials: true, // needed for cookies (refresh token)
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
         allowedHeaders: ['Content-Type', 'Authorization'],
@@ -27,22 +27,25 @@ app.use(
 );
 
 // Rate limiting 
-// const limiter = rateLimit({
-//     windowMs: 15 * 60 * 1000, // 15 minutes
-//     max: 100,
-//     standardHeaders: true,
-//     legacyHeaders: false,
-//     message: { success: false, message: 'Too many requests, please try again later.' },
-// });
-// app.use('/api', limiter);
+const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, message: 'Too many requests, please try again later.' },
+});
 
 // Stricter limiter for auth routes
-// const authLimiter = rateLimit({
-//     windowMs: 15 * 60 * 1000,
-//     max: 10,
-//     message: { success: false, message: 'Too many auth attempts, please try again later.' },
-// });
-// app.use('/api/auth', authLimiter);
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { success: false, message: 'Too many auth attempts, please try again later.' },
+});
+
+if (process.env.NODE_ENV === 'production') {
+    app.use('/api', limiter);
+    app.use('/api/auth', authLimiter);
+}
 
 //  Body parsing
 app.use(express.json({ limit: '10mb' }));
